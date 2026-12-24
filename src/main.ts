@@ -1,6 +1,6 @@
 import './style.css'
-import { initialProgress, settleSession, weekStats, SHOP, ROOMS, ACHIEVEMENTS, type Outcome, type Progress, type Task } from './model'
-import { loadProgress, saveProgress } from './storage'
+import { initialProgress, settleSession, weekStats, portableProgress, SHOP, ROOMS, ACHIEVEMENTS, type Outcome, type Progress, type Task } from './model'
+import { loadProgress, saveProgress, saveAudio, loadAudio, deleteAudio } from './storage'
 import { drawRoom } from './room'
 
 let state = initialProgress()
@@ -11,6 +11,8 @@ let distractionDraft = ''
 let timerHandle = 0
 let lastTick = Date.now()
 let audioContext: AudioContext | undefined
+const musicPlayer = new Audio()
+let currentObjectUrl: string | undefined
 
 const root = document.querySelector<HTMLDivElement>('#app')!
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -22,7 +24,7 @@ function beep() {
   try {
     audioContext ??= new AudioContext()
     const oscillator = audioContext.createOscillator(), gain = audioContext.createGain()
-    oscillator.frequency.value = 660; oscillator.type = 'sine'; gain.gain.setValueAtTime(.11, audioContext.currentTime)
+    oscillator.frequency.value = 660; oscillator.type = 'sine'; gain.gain.setValueAtTime(.11 * state.music.soundVolume, audioContext.currentTime)
     gain.gain.exponentialRampToValueAtTime(.001, audioContext.currentTime + .65)
     oscillator.connect(gain); gain.connect(audioContext.destination); oscillator.start(); oscillator.stop(audioContext.currentTime + .7)
   } catch { /* sound is optional when the browser blocks audio */ }
@@ -31,6 +33,26 @@ function notify(title: string, body: string) {
   beep()
   if (Notification.permission === 'granted') new Notification(title, { body, icon: './favicon.svg' })
 }
+async function playMusicTrack(trackId?: string) {
+  const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId)
+  const track = state.music.tracks.find(item => item.id === (trackId ?? state.music.currentTrackId ?? playlist?.trackIds[0]))
+  if (!track) { toast('В этом плейлисте пока нет треков'); return }
+  if (currentObjectUrl) { URL.revokeObjectURL(currentObjectUrl); currentObjectUrl = undefined }
+  let source = track.url
+  if (track.kind === 'upload') { const blob = await loadAudio(track.id); if (!blob) { toast('Не удалось открыть этот файл'); return }; source = currentObjectUrl = URL.createObjectURL(blob) }
+  if (!source) return
+  state.music.currentTrackId = track.id; musicPlayer.src = source; musicPlayer.volume = state.music.musicVolume
+  try { await musicPlayer.play(); persist(); render() } catch { toast('Нажми «Слушать», чтобы включить звук') }
+}
+function playNextTrack() {
+  const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId)
+  if (!playlist?.trackIds.length) { musicPlayer.pause(); return }
+  const index = playlist.trackIds.indexOf(state.music.currentTrackId ?? '')
+  if (index < playlist.trackIds.length - 1) void playMusicTrack(playlist.trackIds[index + 1])
+  else if (state.music.repeat) void playMusicTrack(playlist.trackIds[0])
+  else { musicPlayer.pause(); render() }
+}
+musicPlayer.addEventListener('ended', playNextTrack)
 function minutesForPhase() { return state.phase === 'focus' ? state.focusMinutes : state.breakMinutes }
 function startTimer() {
   if (state.phase === 'focus' && !intention.trim()) { toast('Сначала запиши своё намерение'); document.querySelector<HTMLInputElement>('#intention')?.focus(); return }
@@ -116,7 +138,18 @@ function roomView() {
 function tasksView() { return `<div class="page-heading"><div class="eyebrow">ТВОЙ СПОКОЙНЫЙ СПИСОК</div><h1>Мои задачи <span class="heading-spark">✧</span></h1><p class="subhead">Большие дела становятся легче, когда разбиты на шаги.</p></div><section class="page-card"><form id="task-form" class="add-task"><span>＋</span><input name="title" maxlength="100" placeholder="Что хочется сделать?" autocomplete="off"><button aria-label="Добавить задачу">↵</button></form><div class="task-list all-tasks">${state.tasks.filter(t => !t.done).map(taskRow).join('') || '<div class="empty-tasks"><span>☀</span><p>Пока здесь тихо</p><small>Добавь одну маленькую задачу</small></div>'}${state.tasks.some(t => t.done) ? `<div class="completed-caption">ГОТОВО · ${state.tasks.filter(t => t.done).length}</div>${state.tasks.filter(t => t.done).map(taskRow).join('')}` : ''}</div></section>` }
 function statsView() { const days = weekStats(state); const max = Math.max(1, ...days.map(d => d.minutes)); const total = days.reduce((sum, d) => sum + d.minutes, 0); return `<div class="page-heading"><div class="eyebrow">БЕЗ СПЕШКИ, В ТВОЁМ РИТМЕ</div><h1>Твоя неделя <span class="heading-spark">✧</span></h1><p class="subhead">Каждая сессия — уже маленькая победа.</p></div><div class="stats-grid"><div class="stat-card"><span class="stat-icon">◷</span><b>${Math.round(total / 60 * 10) / 10}<small> ч</small></b><span>время в фокусе</span></div><div class="stat-card"><span class="stat-icon">✿</span><b>${state.sessions.length}</b><span>фокус-сессий</span></div><div class="stat-card"><span class="stat-icon">☼</span><b>${state.streak}</b><span>дней в ритме</span></div></div><section class="page-card chart-card"><h2>Последние 7 дней</h2><div class="chart">${days.map(day => `<div class="chart-day"><span class="chart-value">${day.minutes ? `${day.minutes}м` : ''}</span><div class="bar-track"><span class="bar" style="height:${Math.max(day.minutes ? 8 : 0, day.minutes / max * 100)}%"></span></div><small>${['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'][new Date(`${day.date}T12:00:00`).getDay() === 0 ? 6 : new Date(`${day.date}T12:00:00`).getDay() - 1]}</small></div>`).join('')}</div></section><section class="page-card achievements"><h2>Тихие достижения</h2><p>Они появляются сами, без дедлайнов.</p><div class="achievement-grid">${ACHIEVEMENTS.map(item => `<article class="achievement ${item.unlocked(state) ? 'unlocked' : ''}"><span>${item.icon}</span><div><b>${item.title}</b><small>${item.unlocked(state) ? 'Получено' : item.note}</small></div></article>`).join('')}</div></section>` }
 function shopView() { return `<div class="page-heading"><div class="eyebrow">МАЛЕНЬКИЕ РАДОСТИ ДЛЯ ДОМА</div><h1>Магазин <span class="heading-spark">✧</span></h1><p class="subhead">Монетки за твои усилия превращаются в уют.</p></div><div class="shop-balance">◉ &nbsp;У тебя <b>${state.coins} монет</b></div><div class="shop-grid">${SHOP.map(item => { const owned = state.owned.includes(item.id), level = state.upgrades?.[item.id] ?? 0; return `<article class="shop-item"><div class="item-art" style="--item-color:${item.color}">${item.icon}<span>${item.kind}</span></div><div class="item-info"><b>${item.name}${level ? ` · Ур. ${level + 1}` : ''}</b><small>${item.kind}</small><button data-action="buy" data-id="${item.id}" ${owned || state.coins < item.price ? 'disabled' : ''}>${owned ? '✓ Есть у тебя' : `◉ ${item.price}`}</button>${owned ? `<button class="place-link" data-action="place" data-id="${item.id}">${state.selected.includes(item.id) ? 'Убрать из комнаты' : 'Поставить в комнату'}</button><button class="place-link" data-action="upgrade" data-id="${item.id}" ${state.coins < 10 || level >= 3 ? 'disabled' : ''}>${level >= 3 ? 'Максимальный уровень' : `Улучшить · ◉ 10`}</button>` : ''}</div></article>` }).join('')}</div><section class="room-unlocks"><h2>Комнаты</h2><div class="room-cards">${ROOMS.map(room => `<button class="room-card ${state.room === room.id ? 'current' : ''}" data-action="room" data-id="${room.id}" ${state.level < room.unlock + 1 ? 'disabled' : ''}><span>${room.icon}</span><b>${room.name}</b><small>${state.room === room.id ? 'Сейчас здесь' : state.level < room.unlock + 1 ? `Откроется на уровне ${room.unlock + 1}` : 'Зайти в комнату'}</small></button>`).join('')}</div></section>` }
-function musicView() { return `<div class="page-heading"><div class="eyebrow">МУЗЫКА ДЛЯ ТВОЕГО НАСТРОЕНИЯ</div><h1>Музыка <span class="heading-spark">✧</span></h1><p class="subhead">Мягкие звуки, созданные специально для этого момента.</p></div><section class="music-card"><div class="music-cover">♫<span>SOFT<br>PIANO</span></div><div class="music-details"><div class="eyebrow">ВСТРОЕННЫЙ ПЛЕЙЛИСТ</div><h2>Тихое пианино</h2><p>Нежные синтезированные ноты для спокойной работы. Создано через Web Audio.</p><div class="music-controls"><button class="primary-button" data-action="music">▶ &nbsp;${state.toggles.music ? 'Пауза' : 'Слушать'}</button><label>Громкость<input type="range" data-action="volume" min="0" max="100" value="35"></label></div></div></section><section class="upload-card"><div class="upload-icon">↥</div><div><h3>Твоя музыка остаётся твоей</h3><p>Добавь локальные аудиофайлы. Они сохраняются только в этом браузере и не попадут в экспорт прогресса.</p><label class="soft-button upload-button">＋ Добавить свои треки<input type="file" id="audio-upload" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" multiple hidden></label></div></section>` }
+function musicView() {
+  const active = state.music.playlists.find(item => item.id === state.music.activePlaylistId) ?? state.music.playlists[0]
+  const tracks = active?.trackIds.map(id => state.music.tracks.find(track => track.id === id)).filter(track => track !== undefined) ?? []
+  const current = state.music.tracks.find(track => track.id === state.music.currentTrackId)
+  return `<div class="page-heading"><div class="eyebrow">МЯГКИЕ ЗВУКИ ДЛЯ ТВОЕГО НАСТРОЕНИЯ</div><h1>Музыка <span class="heading-spark">✧</span></h1><p class="subhead">Готовые CC0 плейлисты и твои файлы — всё хранится локально.</p></div><section class="music-card"><div class="music-cover">♫<span>${active?.name.toLocaleUpperCase() ?? 'COZY'}</span></div><div class="music-details"><div class="eyebrow">${active?.builtin ? 'CC0 · ВСТРОЕННЫЙ ПЛЕЙЛИСТ' : 'ТВОЙ ПЛЕЙЛИСТ'}</div><h2>${active?.name ?? 'Музыка'}</h2><p>${current ? `Сейчас играет: ${escapeHtml(current.title)}` : 'Выбери трек и устройся поудобнее.'}</p><div class="music-controls"><button class="primary-button" data-action="music">${musicPlayer.paused ? '▶  Слушать' : 'Ⅱ  Пауза'}</button><button class="soft-button" data-action="next-track">Следующий ↗</button><button class="soft-button ${state.music.repeat ? 'repeat-on' : ''}" data-action="repeat">↻ Повтор</button></div></div></section>
+    <section class="playlist-bar">${state.music.playlists.map(playlist => `<button class="playlist-pill ${playlist.id === active?.id ? 'active' : ''}" data-action="select-playlist" data-id="${playlist.id}">${escapeHtml(playlist.name)}</button>`).join('')}<button class="playlist-add" data-action="new-playlist">＋ Свой плейлист</button></section>
+    <section class="page-card library-card"><div class="library-head"><div><h2>Треки</h2><small>${tracks.length} в этом плейлисте</small></div><div>${active && !active.builtin ? `<button class="text-link" data-action="rename-playlist">Переименовать</button><button class="text-link danger-link" data-action="delete-playlist">Удалить</button>` : ''}</div></div>
+    <div class="track-list">${tracks.map((track, index) => `<article class="track-row ${track.id === current?.id && !musicPlayer.paused ? 'playing' : ''}"><button class="track-play" data-action="play-track" data-id="${track.id}">${track.id === current?.id && !musicPlayer.paused ? 'Ⅱ' : '▶'}</button><div class="track-copy"><b>${escapeHtml(track.title)}</b><small>${track.kind === 'builtin' ? escapeHtml(track.source ?? 'CC0') : 'Только в этом браузере'}</small></div><button class="track-order" data-action="move-track" data-id="${track.id}" data-dir="-1" ${index === 0 ? 'disabled' : ''}>↑</button><button class="track-order" data-action="move-track" data-id="${track.id}" data-dir="1" ${index === tracks.length - 1 ? 'disabled' : ''}>↓</button><button class="track-remove" data-action="remove-track" data-id="${track.id}" title="Убрать из плейлиста">×</button>${track.kind === 'upload' ? `<button class="track-delete" data-action="delete-track" data-id="${track.id}" title="Удалить файл">⌫</button>` : ''}</article>`).join('') || '<div class="empty-tasks"><span>♫</span><p>Добавь первый трек в плейлист</p></div>'}</div>
+    ${state.music.tracks.filter(track => !active?.trackIds.includes(track.id)).length ? `<div class="other-tracks"><b>Добавить из медиатеки</b>${state.music.tracks.filter(track => !active?.trackIds.includes(track.id)).map(track => `<button data-action="add-to-playlist" data-id="${track.id}">＋ ${escapeHtml(track.title)}</button>`).join('')}</div>` : ''}
+    <div class="track-add"><label class="soft-button upload-button">↥ Добавить аудиофайлы<input type="file" id="audio-upload" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" multiple hidden></label><span>MP3 · WAV · OGG · M4A</span></div></section>
+    <section class="volume-panel"><label>♫ Музыка <input type="range" data-action="music-volume" min="0" max="100" value="${Math.round(state.music.musicVolume * 100)}"></label><label>♩ Сигналы таймера <input type="range" data-action="sound-volume" min="0" max="100" value="${Math.round(state.music.soundVolume * 100)}"></label></section>`
+}
 
 function renderModal(kind: 'reflection' | 'settings' | 'distraction' | 'feed') {
   const modal = document.querySelector<HTMLDivElement>('#modal-root'); if (!modal) return
@@ -148,7 +181,7 @@ function handleAction(action: string, target: HTMLElement) {
   if (action === 'save-settings') { const focus = Number(document.querySelector<HTMLInputElement>('#focus-minutes')?.value), pause = Number(document.querySelector<HTMLInputElement>('#break-minutes')?.value); if (focus < 1 || focus > 180 || pause < 1 || pause > 60) { toast('Фокус 1–180 минут, перерыв 1–60'); return }; state.focusMinutes = focus; state.breakMinutes = pause; if (!state.running) state.remainingMs = (state.phase === 'focus' ? focus : pause) * 60_000; persist(); render(); if (document.querySelector<HTMLInputElement>('#notifications-check')?.checked && Notification.permission === 'default') void Notification.requestPermission(); return }
   if (action === 'pip') { void openPip(); return }
   if (action === 'preset') { state.focusMinutes = Number(target.dataset.focus); state.breakMinutes = Number(target.dataset.break); state.remainingMs = state.focusMinutes * 60_000; state.phase = 'focus'; persist(); render(); return }
-  if (action === 'export') { const blob = new Blob([JSON.stringify({ app: 'cozyroom', version: 1, exportedAt: new Date().toISOString(), progress: state }, null, 2)], { type: 'application/json' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'cozyroom-progress.json'; link.click(); URL.revokeObjectURL(link.href); return }
+  if (action === 'export') { const portable = portableProgress(state); const blob = new Blob([JSON.stringify({ app: 'cozyroom', version: 1, exportedAt: new Date().toISOString(), progress: portable }, null, 2)], { type: 'application/json' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'cozyroom-progress.json'; link.click(); URL.revokeObjectURL(link.href); return }
   if (action === 'buy' && id) { const item = SHOP.find(entry => entry.id === id); if (item && !state.owned.includes(id) && state.coins >= item.price) { state.coins -= item.price; state.owned.push(id); state.selected.push(id); persist(); render(); toast(`${item.name} теперь дома!`) }; return }
   if (action === 'place' && id) { state.selected = state.selected.includes(id) ? state.selected.filter(item => item !== id) : [...state.selected, id]; persist(); render(); return }
   if (action === 'upgrade' && id) { const level = state.upgrades[id] ?? 0; if (state.coins >= 10 && level < 3) { state.coins -= 10; state.upgrades[id] = level + 1; state.xp += 5; state.level = Math.floor(state.xp / 100) + 1; persist(); render(); toast('Предмет стал ещё уютнее ✨') }; return }
@@ -156,7 +189,18 @@ function handleAction(action: string, target: HTMLElement) {
   if (action === 'pet' || action === 'feed') { if (action === 'feed' && state.coins < 2) { toast('Нужно 2 монеты на угощение'); return } if (action === 'feed') { state.coins -= 2; persist(); toast('Котик получил угощение 🐟') }; renderModal('feed'); return }
   if (action === 'weather') { state.weather = state.weather === 'clear' ? 'rain' : state.weather === 'rain' ? 'snow' : 'clear'; persist(); render(); return }
   if (action === 'time') { state.dayOffset = (state.dayOffset + 1) % 4; render(); return }
-  if (action === 'music') { state.toggles.music = !state.toggles.music; persist(); render(); return }
+  if (action === 'music') { if (musicPlayer.paused) void playMusicTrack(); else { musicPlayer.pause(); render() }; return }
+  if (action === 'play-track' && id) { if (state.music.currentTrackId === id && !musicPlayer.paused) musicPlayer.pause(); else void playMusicTrack(id); persist(); render(); return }
+  if (action === 'next-track') { playNextTrack(); return }
+  if (action === 'repeat') { state.music.repeat = !state.music.repeat; persist(); render(); return }
+  if (action === 'select-playlist' && id) { state.music.activePlaylistId = id; state.music.currentTrackId = undefined; persist(); render(); return }
+  if (action === 'new-playlist') { const name = prompt('Название нового плейлиста'); if (name?.trim()) { const playlist = { id: crypto.randomUUID(), name: name.trim().slice(0, 40), trackIds: [], builtin: false }; state.music.playlists.push(playlist); state.music.activePlaylistId = playlist.id; persist(); render() }; return }
+  if (action === 'rename-playlist') { const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId); if (playlist) { const name = prompt('Новое название', playlist.name); if (name?.trim()) { playlist.name = name.trim().slice(0, 40); persist(); render() } }; return }
+  if (action === 'delete-playlist') { const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId); if (playlist && !playlist.builtin && confirm(`Удалить плейлист «${playlist.name}»?`)) { state.music.playlists = state.music.playlists.filter(item => item.id !== playlist.id); state.music.activePlaylistId = state.music.playlists[0]?.id ?? ''; persist(); render() }; return }
+  if (action === 'add-to-playlist' && id) { const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId), track = state.music.tracks.find(item => item.id === id); if (playlist && track && !playlist.trackIds.includes(id)) { playlist.trackIds.push(id); if (!track.playlistIds.includes(playlist.id)) track.playlistIds.push(playlist.id); persist(); render() }; return }
+  if (action === 'remove-track' && id) { const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId), track = state.music.tracks.find(item => item.id === id); if (playlist) playlist.trackIds = playlist.trackIds.filter(item => item !== id); if (track) track.playlistIds = track.playlistIds.filter(item => item !== playlist?.id); if (state.music.currentTrackId === id) musicPlayer.pause(); persist(); render(); return }
+  if (action === 'move-track' && id) { const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId); if (playlist) { const index = playlist.trackIds.indexOf(id), next = index + Number(target.dataset.dir); if (next >= 0 && next < playlist.trackIds.length) [playlist.trackIds[index], playlist.trackIds[next]] = [playlist.trackIds[next], playlist.trackIds[index]]; persist(); render() }; return }
+  if (action === 'delete-track' && id) { const track = state.music.tracks.find(item => item.id === id); if (track?.kind === 'upload' && confirm(`Удалить файл «${track.title}» из браузера?`)) { void deleteAudio(id); state.music.tracks = state.music.tracks.filter(item => item.id !== id); state.music.playlists.forEach(playlist => playlist.trackIds = playlist.trackIds.filter(item => item !== id)); if (state.music.currentTrackId === id) { musicPlayer.pause(); state.music.currentTrackId = undefined }; persist(); render() }; return }
 }
 
 root.addEventListener('click', event => {
@@ -171,15 +215,30 @@ root.addEventListener('click', event => {
 })
 root.addEventListener('submit', event => { const form = event.target as HTMLFormElement; if (form.id !== 'task-form') return; event.preventDefault(); const input = form.elements.namedItem('title') as HTMLInputElement; createTask(input.value) })
 root.addEventListener('input', event => { const target = event.target as HTMLInputElement; if (target.id === 'intention') intention = target.value; if (target.id === 'distraction-thought') distractionDraft = target.value })
+root.addEventListener('input', event => {
+  const target = event.target as HTMLInputElement
+  if (target.dataset.action === 'music-volume') { state.music.musicVolume = Number(target.value) / 100; musicPlayer.volume = state.music.musicVolume; persist() }
+  if (target.dataset.action === 'sound-volume') { state.music.soundVolume = Number(target.value) / 100; persist() }
+})
 root.addEventListener('change', event => {
   const target = event.target as HTMLInputElement
-  if (target.id === 'import-file' && target.files?.[0]) { const reader = new FileReader(); reader.onload = () => { try { const data = JSON.parse(String(reader.result)) as { progress?: Progress }; if (!data.progress?.tasks || !Array.isArray(data.progress.sessions)) throw new Error('format'); state = { ...initialProgress(), ...data.progress, running: false }; persist(); render(); toast('Прогресс импортирован') } catch { toast('Файл прогресса не распознан') } }; reader.readAsText(target.files[0]) }
-  if (target.id === 'audio-upload' && target.files?.length) { toast('Музыка будет сохраняться в браузере в следующем обновлении') }
+  if (target.id === 'import-file' && target.files?.[0]) { const reader = new FileReader(); reader.onload = () => { try { const data = JSON.parse(String(reader.result)) as { progress?: Partial<Progress> }; if (!data.progress?.tasks || !Array.isArray(data.progress.sessions)) throw new Error('format'); state = { ...initialProgress(), ...data.progress, music: state.music, running: false }; persist(); render(); toast('Прогресс импортирован') } catch { toast('Файл прогресса не распознан') } }; reader.readAsText(target.files[0]) }
+  if (target.id === 'audio-upload' && target.files?.length) {
+    const playlist = state.music.playlists.find(item => item.id === state.music.activePlaylistId)
+    void (async () => {
+      for (const file of Array.from(target.files ?? [])) {
+        const id = `upload-${crypto.randomUUID()}`
+        try { await saveAudio(id, file); state.music.tracks.push({ id, title: file.name.replace(/\.[^.]+$/, ''), kind: 'upload', playlistIds: playlist ? [playlist.id] : [] }); if (playlist) playlist.trackIds.push(id) }
+        catch { toast(`Не удалось сохранить ${file.name}`) }
+      }
+      persist(); render(); toast('Треки сохранены только в этом браузере')
+    })()
+  }
 })
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && focusedTaskId) { focusedTaskId = undefined; render() } })
 
 async function boot() {
-  state = await loadProgress(); state.running = false
+  const loaded = await loadProgress(); state = { ...initialProgress(), ...loaded, music: loaded.music ?? initialProgress().music }; state.running = false
   if (state.remainingMs <= 0) state.remainingMs = (state.phase === 'focus' ? state.focusMinutes : state.breakMinutes) * 60_000
   render(); timerHandle = window.setInterval(tick, 250)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) void navigator.serviceWorker.register('./sw.js').catch(() => {})

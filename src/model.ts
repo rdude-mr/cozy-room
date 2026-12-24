@@ -1,6 +1,9 @@
 export type Outcome = 'done' | 'partial' | 'distracted'
 export type Task = { id: string; title: string; done: boolean; steps: { id: string; title: string; done: boolean }[] }
 export type Session = { id: string; date: string; minutes: number; outcome: Outcome; intention: string; taskId?: string }
+export type MusicTrack = { id: string; title: string; kind: 'builtin' | 'upload'; url?: string; source?: string; playlistIds: string[] }
+export type Playlist = { id: string; name: string; trackIds: string[]; builtin: boolean }
+export type MusicLibrary = { tracks: MusicTrack[]; playlists: Playlist[]; activePlaylistId: string; currentTrackId?: string; repeat: boolean; musicVolume: number; soundVolume: number }
 export type Progress = {
   tasks: Task[]; sessions: Session[]; focusMinutes: number; breakMinutes: number; remainingMs: number;
   running: boolean; phase: 'focus' | 'break'; coins: number; xp: number; level: number; streak: number;
@@ -8,11 +11,26 @@ export type Progress = {
   toggles: Record<string, boolean>; weather: 'clear' | 'rain' | 'snow'; dayOffset: number;
   distractions: { text: string; date: string }[];
   upgrades: Record<string, number>;
+  music: MusicLibrary;
 }
 export const initialProgress = (): Progress => ({
   tasks: [], sessions: [], focusMinutes: 25, breakMinutes: 5, remainingMs: 25 * 60_000, running: false,
   phase: 'focus', coins: 20, xp: 0, level: 1, streak: 0, plantGrowth: 0, room: 'living', owned: ['rug'],
   selected: ['rug'], toggles: { lamp: true }, weather: 'clear', dayOffset: 0, distractions: [], upgrades: {},
+  music: {
+    tracks: [
+      { id: 'cc0-piano', title: 'Nostalgic Piano', kind: 'builtin', url: './audio/nostalgic-piano.mp3', source: 'Rafael Krux · CC0', playlistIds: ['pl-piano'] },
+      { id: 'cc0-calm', title: 'Calm Sketch for Piano', kind: 'builtin', url: './audio/calm-sketch-piano.mp3', source: 'Kevin MacLeod · CC0', playlistIds: ['pl-calm'] },
+      { id: 'cc0-lofi', title: 'Peace in Sunlight', kind: 'builtin', url: './audio/peace-in-sunlight.mp3', source: 'FreePD CC0 archive', playlistIds: ['pl-lofi'] },
+      { id: 'cc0-rain', title: 'Rain', kind: 'builtin', url: './audio/rain.mp3', source: 'FreePD CC0 archive', playlistIds: ['pl-nature'] },
+    ],
+    playlists: [
+      { id: 'pl-piano', name: 'Пианино', trackIds: ['cc0-piano'], builtin: true },
+      { id: 'pl-calm', name: 'Спокойная', trackIds: ['cc0-calm'], builtin: true },
+      { id: 'pl-lofi', name: 'Lo-fi', trackIds: ['cc0-lofi'], builtin: true },
+      { id: 'pl-nature', name: 'Природа', trackIds: ['cc0-rain'], builtin: true },
+    ], activePlaylistId: 'pl-piano', repeat: false, musicVolume: 0.35, soundVolume: 0.45,
+  },
 })
 
 export function settleSession(progress: Progress, outcome: Outcome, intention: string, now = new Date(), taskId?: string): Progress {
@@ -33,6 +51,10 @@ export function weekStats(progress: Progress, now = new Date()) {
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (6 - i)); return d.toISOString().slice(0, 10) })
   return days.map(date => ({ date, sessions: progress.sessions.filter(s => s.date === date).length,
     minutes: progress.sessions.filter(s => s.date === date).reduce((sum, s) => sum + s.minutes, 0) }))
+}
+export function portableProgress(progress: Progress): Omit<Progress, 'music'> {
+  const { music: _excluded, ...portable } = progress
+  return structuredClone(portable)
 }
 
 export const SHOP = [

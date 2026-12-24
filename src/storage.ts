@@ -51,3 +51,9 @@ export async function loadAudio(key: string): Promise<Blob | undefined> {
     req.onsuccess = () => resolve(req.result as Blob | undefined); req.onerror = () => reject(req.error)
   }); db.close(); return result
 }
+export async function deleteAudio(key: string) {
+  const db = await openDb(); await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('audio', 'readwrite'); tx.objectStore('audio').delete(key)
+    tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error)
+  }); db.close()
+}

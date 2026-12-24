@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACHIEVEMENTS, initialProgress, settleSession, weekStats } from './model'
+import { ACHIEVEMENTS, initialProgress, portableProgress, settleSession, weekStats } from './model'
 
 describe('session progress', () => {
   it('rewards any reflection without negative points', () => {
@@ -28,5 +28,16 @@ describe('session progress', () => {
     const result = settleSession(start, 'partial', 'Begin', new Date('2026-12-24T12:00:00Z'))
     expect(ACHIEVEMENTS.find(item => item.id === 'first')?.unlocked(start)).toBe(false)
     expect(ACHIEVEMENTS.find(item => item.id === 'first')?.unlocked(result)).toBe(true)
+  })
+  it('keeps personal music and playlists out of progress exports', () => {
+    const start = initialProgress()
+    const exported = portableProgress(start)
+    expect('music' in exported).toBe(false)
+    expect(exported.coins).toBe(start.coins)
+  })
+  it('ships the four requested local CC0 mood playlists', () => {
+    const music = initialProgress().music
+    expect(music.playlists.map(item => item.name)).toEqual(['Пианино', 'Спокойная', 'Lo-fi', 'Природа'])
+    expect(music.tracks.every(track => track.kind === 'builtin')).toBe(true)
   })
 })
