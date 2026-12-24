@@ -1,3 +1,6 @@
 import { defineConfig } from 'vite'
 
-export default defineConfig({ base: process.env.GITHUB_ACTIONS ? '/cozyroom/' : '/', build: { target: 'es2022' } })
+const repositoryName = process.env.GITHUB_REPOSITORY?.split('/')[1]
+const base = process.env.GITHUB_ACTIONS && repositoryName ? `/${repositoryName}/` : '/'
+
+export default defineConfig({ base, build: { target: 'es2022' } })
