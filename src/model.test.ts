@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { initialProgress, settleSession, weekStats } from './model'
+
+describe('session progress', () => {
+  it('rewards any reflection without negative points', () => {
+    const start = initialProgress()
+    const result = settleSession(start, 'distracted', 'Read docs', new Date('2026-12-24T12:00:00Z'))
+    expect(result.coins).toBeGreaterThan(start.coins)
+    expect(result.xp).toBeGreaterThan(start.xp)
+    expect(result.sessions[0].intention).toBe('Read docs')
+  })
+  it('continues a streak only on consecutive session days', () => {
+    const start = { ...initialProgress(), streak: 4, lastDay: '2026-12-23' }
+    expect(settleSession(start, 'done', '', new Date('2026-12-24T12:00:00Z')).streak).toBe(5)
+    expect(settleSession({ ...start, lastDay: '2026-12-20' }, 'done', '', new Date('2026-12-24T12:00:00Z')).streak).toBe(1)
+  })
+  it('groups work into seven daily buckets', () => {
+    expect(weekStats(initialProgress(), new Date('2026-12-24T12:00:00Z'))).toHaveLength(7)
+  })
+})

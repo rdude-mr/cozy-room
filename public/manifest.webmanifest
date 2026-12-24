@@ -1,0 +1,12 @@
+{
+  "name": "cozyroom — комната для фокуса",
+  "short_name": "cozyroom",
+  "description": "Уютная комната, которая растёт, пока вы работаете.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f3e9",
+  "theme_color": "#f8f3e9",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
