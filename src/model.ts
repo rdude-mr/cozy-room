@@ -71,6 +71,10 @@ export const ROOMS = [
   { id: 'library', name: 'Библиотека', unlock: 4, icon: '▤' }, { id: 'balcony', name: 'Балкон', unlock: 7, icon: '☼' },
   { id: 'studio', name: 'Студия', unlock: 10, icon: '♫' },
 ]
+export function isRoomUnlocked(level: number, roomId: string) {
+  const room = ROOMS.find(item => item.id === roomId)
+  return !!room && level >= room.unlock + 1
+}
 
 export const ACHIEVEMENTS = [
   { id: 'first', title: 'Первый лучик', note: 'Завершить первую фокус-сессию', icon: '☀', unlocked: (p: Progress) => p.sessions.length >= 1 },

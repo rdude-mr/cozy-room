@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACHIEVEMENTS, initialProgress, portableProgress, settleSession, weekStats } from './model'
+import { ACHIEVEMENTS, initialProgress, isRoomUnlocked, portableProgress, settleSession, weekStats } from './model'
 
 describe('session progress', () => {
   it('rewards any reflection without negative points', () => {
@@ -39,5 +39,11 @@ describe('session progress', () => {
     const music = initialProgress().music
     expect(music.playlists.map(item => item.name)).toEqual(['Пианино', 'Спокойная', 'Lo-fi', 'Природа'])
     expect(music.tracks.every(track => track.kind === 'builtin')).toBe(true)
+  })
+  it('opens rooms at their earned level without changing streaks', () => {
+    expect(isRoomUnlocked(1, 'living')).toBe(true)
+    expect(isRoomUnlocked(2, 'kitchen')).toBe(false)
+    expect(isRoomUnlocked(3, 'kitchen')).toBe(true)
+    expect(isRoomUnlocked(99, 'missing-room')).toBe(false)
   })
 })
