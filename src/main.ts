@@ -84,13 +84,26 @@ function render() {
     <section class="content">${activeTab === 'room' ? roomView() : activeTab === 'tasks' ? tasksView() : activeTab === 'stats' ? statsView() : activeTab === 'shop' ? shopView() : musicView()}</section>
     </div><div id="toast" class="toast" role="status"></div><div id="modal-root"></div>
   </main>`
-  drawRoom(document.querySelector<HTMLCanvasElement>('#room-canvas'), state)
+  const canvas = document.querySelector<HTMLCanvasElement>('#room-canvas')
+  drawRoom(canvas, state)
+  updateTimerControls()
+  canvas?.addEventListener('click', event => {
+    const bounds = canvas.getBoundingClientRect(), x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height
+    if (x > .78 && x < .9 && y < .52) state.toggles.lamp = !state.toggles.lamp
+    else if (x > .73 && x < .84 && y > .49 && y < .7) state.toggles.radio = !state.toggles.radio
+    else if (x < .18 && y < .48) state.toggles.curtains = !state.toggles.curtains
+    else if (x > .9 && y > .35 && state.owned.includes('fireplace')) state.toggles.fireplace = !state.toggles.fireplace
+    else if (x < .28 && y > .59) { toast('Мур! Котик рад тебе 🐾'); return }
+    else return
+    persist(); drawRoom(canvas, state)
+  })
 }
 function roomView() {
   const unfinished = state.tasks.filter(task => !task.done), completed = state.tasks.filter(task => task.done)
   const sceneTime = new Date().getHours()
+  const currentRoom = ROOMS.find(room => room.id === state.room)?.name ?? 'Гостиная'
   return `<div class="welcome-row"><div><div class="eyebrow">${sceneTime < 12 ? 'ДОБРОЕ УТРО' : sceneTime < 18 ? 'ХОРОШИЙ ДЕНЬ' : 'ТИХИЙ ВЕЧЕР'}</div><h1>Привет, Маша <span>☁</span></h1><p class="subhead">Рада, что ты здесь. Давай сделаем один маленький шаг.</p></div><button class="soft-button" data-action="focus-mode">⛶ Только одна задача</button></div>
-    <div class="room-frame"><canvas id="room-canvas" width="960" height="380" aria-label="Пиксельная уютная комната"></canvas><div class="room-tag"><span class="live-dot"></span>МОЯ ГОСТИНАЯ <span>·</span> ${state.weather === 'clear' ? 'ясно за окном' : state.weather === 'rain' ? 'дождь за окном' : 'снег за окном'}</div><div class="room-actions"><button data-action="pet" title="Погладить кота">🐾</button><button data-action="weather" title="Сменить погоду">☂</button><button data-action="time" title="Сменить время суток">☾</button></div></div>
+    <div class="room-frame"><canvas id="room-canvas" width="960" height="380" aria-label="Пиксельная уютная комната"></canvas><div class="room-tag"><span class="live-dot"></span>${currentRoom.toLocaleUpperCase('ru')} <span>·</span> ${state.weather === 'clear' ? 'ясно за окном' : state.weather === 'rain' ? 'дождь за окном' : 'снег за окном'}</div><div class="room-actions"><button data-action="pet" title="Погладить кота">🐾</button><button data-action="weather" title="Сменить погоду">☂</button><button data-action="time" title="Сменить время суток">☾</button></div></div>
     <div class="focus-grid"><section class="timer-card"><div class="card-head"><div><div class="eyebrow">${state.phase === 'focus' ? 'ВРЕМЯ ДЛЯ СЕБЯ' : 'НЕБОЛЬШОЙ ПЕРЕРЫВ'}</div><h2>${state.phase === 'focus' ? 'Тихий фокус' : 'Выдохни немного'}</h2></div><button class="timer-settings" data-action="settings" aria-label="Настройки таймера">⚙</button></div>
       <div class="timer-display"><svg viewBox="0 0 160 160" class="timer-ring"><circle cx="80" cy="80" r="69"/><circle class="ring-progress" cx="80" cy="80" r="69" style="stroke-dashoffset:${433 * (1 - state.remainingMs / (minutesForPhase() * 60_000))}"/></svg><div class="timer-center"><strong id="timer-value">${duration(state.remainingMs)}</strong><span id="timer-status">${state.running ? 'ты в своём ритме' : 'готова, когда ты готова'}</span></div></div>
       <div class="timer-controls"><button id="timer-toggle" class="primary-button" data-action="toggle-timer">${state.running ? 'Ⅱ  Пауза' : '▶  Начать фокус'}</button><button class="distraction-button" data-action="distraction">♡ Отвлёкся</button></div>
@@ -110,7 +123,7 @@ function renderModal(kind: 'reflection' | 'settings' | 'distraction' | 'feed') {
   const content = kind === 'reflection' ? `<div class="modal-symbol">✿</div><div class="eyebrow">СЕССИЯ ЗАВЕРШЕНА</div><h2>Как всё прошло?</h2><p>Любой ответ подходит. Здесь нет правильного результата.</p><div class="outcome-grid"><button data-outcome="done"><span>☀</span><b>Сделал</b><small>Хорошо получилось</small></button><button data-outcome="partial"><span>🌱</span><b>Частично</b><small>Тоже движение вперёд</small></button><button data-outcome="distracted"><span>☁</span><b>Отвлёкся</b><small>Бывает. Продолжаем</small></button></div>`
     : kind === 'settings' ? `<div class="modal-symbol">◷</div><div class="eyebrow">НАСТРОЙ ПОД СЕБЯ</div><h2>Твой таймер</h2><p>Выбери удобную длину фокуса и передышки.</p><div class="setting-fields"><label>Фокус, минут<input id="focus-minutes" type="number" min="1" max="180" value="${state.focusMinutes}"></label><label>Перерыв, минут<input id="break-minutes" type="number" min="1" max="60" value="${state.breakMinutes}"></label></div><label class="setting-check"><input type="checkbox" id="notifications-check" ${Notification.permission === 'granted' ? 'checked' : ''}> Уведомлять, даже когда вкладка свернута</label><div class="modal-actions"><button class="soft-button" data-action="pip">⧉ Мини-таймер поверх окон</button><button class="primary-button" data-action="save-settings">Сохранить</button></div>`
     : kind === 'distraction' ? `<div class="modal-symbol">☁</div><div class="eyebrow">ОСТАВЬ МЫСЛЬ ЗДЕСЬ</div><h2>Что отвлекло?</h2><p>Запиши это и спокойно вернись к своему делу.</p><textarea id="distraction-thought" maxlength="240" placeholder="Запомнить, проверить, ответить…">${escapeHtml(distractionDraft)}</textarea><div class="modal-actions"><button class="soft-button" data-action="cancel-modal">Закрыть</button><button class="primary-button" data-action="save-thought">Записать и вернуться</button></div>`
-    : `<div class="modal-symbol">♡</div><div class="eyebrow">КОШАЧИЙ МОМЕНТ</div><h2>Мур-мур!</h2><p>Котик довольно прищурился и уютно свернулся калачиком.</p><button class="primary-button" data-action="close-modal">Мило ☀</button>`
+    : `<div class="modal-symbol">♡</div><div class="eyebrow">КОШАЧИЙ МОМЕНТ</div><h2>Мур-мур!</h2><p>Котик довольно прищурился и уютно свернулся калачиком.</p><div class="modal-actions"><button class="soft-button" data-action="close-modal">Погладить ещё</button><button class="primary-button" data-action="feed">Покормить · 2 монеты</button></div>`
   modal.innerHTML = `<div class="modal-backdrop" data-action="cancel-modal"><section class="modal-card" role="dialog" aria-modal="true">${content}<button class="modal-close" data-action="cancel-modal" aria-label="Закрыть">×</button></section></div>`
 }
 function closeModal() { const modal = document.querySelector<HTMLElement>('#modal-root'); if (modal) modal.innerHTML = '' }
@@ -139,7 +152,7 @@ function handleAction(action: string, target: HTMLElement) {
   if (action === 'buy' && id) { const item = SHOP.find(entry => entry.id === id); if (item && !state.owned.includes(id) && state.coins >= item.price) { state.coins -= item.price; state.owned.push(id); state.selected.push(id); persist(); render(); toast(`${item.name} теперь дома!`) }; return }
   if (action === 'place' && id) { state.selected = state.selected.includes(id) ? state.selected.filter(item => item !== id) : [...state.selected, id]; persist(); render(); return }
   if (action === 'room' && id) { state.room = id; persist(); toast(`Теперь ты в комнате «${ROOMS.find(r => r.id === id)?.name}»`); return }
-  if (action === 'pet' || action === 'feed') { if (action === 'feed' && state.coins >= 2) state.coins -= 2; renderModal(action === 'feed' ? 'feed' : 'feed'); return }
+  if (action === 'pet' || action === 'feed') { if (action === 'feed' && state.coins < 2) { toast('Нужно 2 монеты на угощение'); return } if (action === 'feed') { state.coins -= 2; persist(); toast('Котик получил угощение 🐟') }; renderModal('feed'); return }
   if (action === 'weather') { state.weather = state.weather === 'clear' ? 'rain' : state.weather === 'rain' ? 'snow' : 'clear'; persist(); render(); return }
   if (action === 'time') { state.dayOffset = (state.dayOffset + 1) % 4; render(); return }
   if (action === 'music') { state.toggles.music = !state.toggles.music; persist(); render(); return }
@@ -152,7 +165,7 @@ root.addEventListener('click', event => {
   if (action === 'focus-mode') { handleAction(action, target); if (focusedTaskId) void document.documentElement.requestFullscreen?.().catch(() => toast('Полноэкранный режим недоступен')); else if (document.fullscreenElement) void document.exitFullscreen(); return }
   if (action === 'add-step' && target.dataset.id) { handleAction(action, target); return }
   if (action === 'toggle-timer') { if (state.phase === 'break' && !state.running) { startTimer(); return } if (!state.running && state.phase === 'focus' && state.remainingMs === 0) { state.phase = 'break'; state.remainingMs = state.breakMinutes * 60_000; render(); return } }
-  if (target.dataset.outcome) { const outcome = target.dataset.outcome as Outcome; state = settleSession(state, outcome, intention, new Date(), focusedTaskId); intention = ''; persist(); closeModal(); state.phase = 'break'; state.remainingMs = state.breakMinutes * 60_000; render(); toast(outcome === 'done' ? 'Сессия записана — +12 монет ✨' : 'Спасибо, что отметил(а). Ты молодец за сам факт попытки.'); return }
+  if (target.dataset.outcome) { const outcome = target.dataset.outcome as Outcome; state = settleSession(state, outcome, intention, new Date(), focusedTaskId); intention = ''; if (Math.random() < .14) { const event = ['К тебе заглянул гость с тёплым чаем ☕', 'У двери ждёт маленькая посылка 📦', 'За окном пролетела падающая звезда ✨'][Math.floor(Math.random() * 3)]; state.coins += 2; setTimeout(() => toast(`${event} · +2 монеты`), 450) }; persist(); closeModal(); state.phase = 'break'; state.remainingMs = state.breakMinutes * 60_000; render(); toast(outcome === 'done' ? 'Сессия записана — +12 монет ✨' : 'Спасибо, что отметил(а). Ты молодец за сам факт попытки.'); return }
   handleAction(action ?? '', target)
 })
 root.addEventListener('submit', event => { const form = event.target as HTMLFormElement; if (form.id !== 'task-form') return; event.preventDefault(); const input = form.elements.namedItem('title') as HTMLInputElement; createTask(input.value) })

@@ -17,4 +17,10 @@ describe('session progress', () => {
   it('groups work into seven daily buckets', () => {
     expect(weekStats(initialProgress(), new Date('2026-12-24T12:00:00Z'))).toHaveLength(7)
   })
+  it('grows a plant after a session without reducing saved progress', () => {
+    const start = { ...initialProgress(), plantGrowth: 2 }
+    const result = settleSession(start, 'partial', 'Outline chapter', new Date('2026-12-24T12:00:00Z'))
+    expect(result.plantGrowth).toBe(3)
+    expect(result.coins).toBeGreaterThan(start.coins)
+  })
 })
