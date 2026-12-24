@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initialProgress, settleSession, weekStats } from './model'
+import { ACHIEVEMENTS, initialProgress, settleSession, weekStats } from './model'
 
 describe('session progress', () => {
   it('rewards any reflection without negative points', () => {
@@ -22,5 +22,11 @@ describe('session progress', () => {
     const result = settleSession(start, 'partial', 'Outline chapter', new Date('2026-12-24T12:00:00Z'))
     expect(result.plantGrowth).toBe(3)
     expect(result.coins).toBeGreaterThan(start.coins)
+  })
+  it('unlocks the first achievement gently after a session', () => {
+    const start = initialProgress()
+    const result = settleSession(start, 'partial', 'Begin', new Date('2026-12-24T12:00:00Z'))
+    expect(ACHIEVEMENTS.find(item => item.id === 'first')?.unlocked(start)).toBe(false)
+    expect(ACHIEVEMENTS.find(item => item.id === 'first')?.unlocked(result)).toBe(true)
   })
 })

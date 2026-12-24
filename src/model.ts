@@ -7,11 +7,12 @@ export type Progress = {
   lastDay?: string; plantGrowth: number; room: string; owned: string[]; selected: string[];
   toggles: Record<string, boolean>; weather: 'clear' | 'rain' | 'snow'; dayOffset: number;
   distractions: { text: string; date: string }[];
+  upgrades: Record<string, number>;
 }
 export const initialProgress = (): Progress => ({
   tasks: [], sessions: [], focusMinutes: 25, breakMinutes: 5, remainingMs: 25 * 60_000, running: false,
   phase: 'focus', coins: 20, xp: 0, level: 1, streak: 0, plantGrowth: 0, room: 'living', owned: ['rug'],
-  selected: ['rug'], toggles: { lamp: true }, weather: 'clear', dayOffset: 0, distractions: [],
+  selected: ['rug'], toggles: { lamp: true }, weather: 'clear', dayOffset: 0, distractions: [], upgrades: {},
 })
 
 export function settleSession(progress: Progress, outcome: Outcome, intention: string, now = new Date(), taskId?: string): Progress {
@@ -47,4 +48,11 @@ export const ROOMS = [
   { id: 'living', name: 'Гостиная', unlock: 0, icon: '⌂' }, { id: 'kitchen', name: 'Кухня', unlock: 2, icon: '♨' },
   { id: 'library', name: 'Библиотека', unlock: 4, icon: '▤' }, { id: 'balcony', name: 'Балкон', unlock: 7, icon: '☼' },
   { id: 'studio', name: 'Студия', unlock: 10, icon: '♫' },
+]
+
+export const ACHIEVEMENTS = [
+  { id: 'first', title: 'Первый лучик', note: 'Завершить первую фокус-сессию', icon: '☀', unlocked: (p: Progress) => p.sessions.length >= 1 },
+  { id: 'hours', title: 'Тихая сила', note: 'Провести 5 часов в фокусе', icon: '◷', unlocked: (p: Progress) => p.sessions.reduce((sum, s) => sum + s.minutes, 0) >= 300 },
+  { id: 'streak', title: 'Растём рядом', note: 'Фокусироваться 3 дня подряд', icon: '🌱', unlocked: (p: Progress) => p.streak >= 3 },
+  { id: 'home', title: 'Дома хорошо', note: 'Собрать 3 украшения для комнаты', icon: '⌂', unlocked: (p: Progress) => p.owned.length >= 3 },
 ]
