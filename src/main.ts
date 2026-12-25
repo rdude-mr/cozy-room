@@ -241,7 +241,14 @@ async function boot() {
   const loaded = await loadProgress(); state = { ...initialProgress(), ...loaded, music: loaded.music ?? initialProgress().music }; state.running = false
   if (state.remainingMs <= 0) state.remainingMs = (state.phase === 'focus' ? state.focusMinutes : state.breakMinutes) * 60_000
   render(); timerHandle = window.setInterval(tick, 250)
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) void navigator.serviceWorker.register('./sw.js').catch(() => {})
+  if ('serviceWorker' in navigator) {
+    if (import.meta.env.PROD && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      void navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {})
+    } else if (import.meta.env.DEV) {
+      void navigator.serviceWorker.getRegistrations().then(registrations => Promise.all(registrations.map(registration => registration.unregister())))
+      void caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('cozyroom-')).map(key => caches.delete(key))))
+    }
+  }
 }
 void boot()
 void timerHandle
