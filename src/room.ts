@@ -287,7 +287,7 @@ export function drawRoom(container: HTMLDivElement | null, state: Progress, call
   // Convert the fixed pixel-art coordinate system to the responsive room frame.
   const fit = () => {
     const width = Math.max(1, container.clientWidth), height = Math.max(1, container.clientHeight)
-    stage.width(W); stage.height(H); stage.scale({ x: width / W, y: height / H }); stage.draw()
+    stage.width(width); stage.height(height); stage.scale({ x: width / W, y: height / H }); stage.draw()
   }
   fit()
   activeObserver = new ResizeObserver(fit); activeObserver.observe(container)
