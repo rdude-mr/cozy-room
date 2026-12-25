@@ -108,26 +108,24 @@ function render() {
     <section class="content">${activeTab === 'room' ? roomView() : activeTab === 'tasks' ? tasksView() : activeTab === 'stats' ? statsView() : activeTab === 'shop' ? shopView() : musicView()}</section>
     </div><div id="toast" class="toast" role="status"></div><div id="modal-root"></div>
   </main>`
-  const canvas = document.querySelector<HTMLCanvasElement>('#room-canvas')
-  drawRoom(canvas, state)
-  updateTimerControls()
-  canvas?.addEventListener('click', event => {
-    const bounds = canvas.getBoundingClientRect(), x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height
-    if (x > .78 && x < .9 && y < .52) state.toggles.lamp = !state.toggles.lamp
-    else if (x > .73 && x < .84 && y > .49 && y < .7) state.toggles.radio = !state.toggles.radio
-    else if (x < .18 && y < .48) state.toggles.curtains = !state.toggles.curtains
-    else if (x > .9 && y > .35 && state.owned.includes('fireplace')) state.toggles.fireplace = !state.toggles.fireplace
-    else if (x < .28 && y > .59) { toast('Мур! Котик рад тебе 🐾'); return }
-    else return
-    persist(); drawRoom(canvas, state)
+  const canvas = document.querySelector<HTMLDivElement>('#room-canvas')
+  drawRoom(canvas, state, {
+    onToggle: action => {
+      if (action === 'cat') { toast('Мур! Котик довольно щурится 🐾'); return }
+      if (action === 'window') { state.weather = state.weather === 'clear' ? 'rain' : state.weather === 'rain' ? 'snow' : 'clear' }
+      else state.toggles[action] = !(state.toggles[action] ?? true)
+      persist(); render()
+    },
+    onMove: (item, x, y) => { state.itemPositions[item] = { x, y }; persist() },
   })
+  updateTimerControls()
 }
 function roomView() {
   const unfinished = state.tasks.filter(task => !task.done), completed = state.tasks.filter(task => task.done)
   const sceneTime = new Date().getHours()
   const currentRoom = ROOMS.find(room => room.id === state.room)?.name ?? 'Гостиная'
   return `<div class="welcome-row"><div><div class="eyebrow">${sceneTime < 12 ? 'ДОБРОЕ УТРО' : sceneTime < 18 ? 'ХОРОШИЙ ДЕНЬ' : 'ТИХИЙ ВЕЧЕР'}</div><h1>Привет, ты дома <span>☁</span></h1><p class="subhead">Рада, что ты здесь. Давай сделаем один маленький шаг.</p></div><button class="soft-button" data-action="focus-mode">⛶ Только одна задача</button></div>
-    <div class="room-frame"><canvas id="room-canvas" width="960" height="380" aria-label="Пиксельная уютная комната"></canvas><div class="room-tag"><span class="live-dot"></span>${currentRoom.toLocaleUpperCase('ru')} <span>·</span> ${state.weather === 'clear' ? 'ясно за окном' : state.weather === 'rain' ? 'дождь за окном' : 'снег за окном'}</div><div class="room-actions"><button data-action="pet" title="Погладить кота">🐾</button><button data-action="weather" title="Сменить погоду">☂</button><button data-action="time" title="Сменить время суток">☾</button></div></div>
+    <div class="room-frame"><div id="room-canvas" role="img" aria-label="Пиксельная уютная комната. Предметы можно перетаскивать."></div><div class="room-tag"><span class="live-dot"></span>${currentRoom.toLocaleUpperCase('ru')} <span>·</span> ${state.weather === 'clear' ? 'ясно за окном' : state.weather === 'rain' ? 'дождь за окном' : 'снег за окном'}</div><div class="room-actions"><button data-action="pet" title="Погладить кота">🐾</button><button data-action="weather" title="Сменить погоду">☂</button><button data-action="time" title="Сменить время суток">☾</button></div></div>
     <div class="focus-grid"><section class="timer-card"><div class="card-head"><div><div class="eyebrow">${state.phase === 'focus' ? 'ВРЕМЯ ДЛЯ СЕБЯ' : 'НЕБОЛЬШОЙ ПЕРЕРЫВ'}</div><h2>${state.phase === 'focus' ? 'Тихий фокус' : 'Выдохни немного'}</h2></div><button class="timer-settings" data-action="settings" aria-label="Настройки таймера">⚙</button></div>
       <div class="timer-display"><svg viewBox="0 0 160 160" class="timer-ring"><circle cx="80" cy="80" r="69"/><circle class="ring-progress" cx="80" cy="80" r="69" style="stroke-dashoffset:${433 * (1 - state.remainingMs / (minutesForPhase() * 60_000))}"/></svg><div class="timer-center"><strong id="timer-value">${duration(state.remainingMs)}</strong><span id="timer-status">${state.running ? 'ты в своём ритме' : 'готова, когда ты готова'}</span></div></div>
       <div class="timer-controls"><button id="timer-toggle" class="primary-button" data-action="toggle-timer">${state.running ? 'Ⅱ  Пауза' : '▶  Начать фокус'}</button><button class="distraction-button" data-action="distraction">♡ Отвлёкся</button></div>
@@ -187,7 +185,7 @@ function handleAction(action: string, target: HTMLElement) {
   if (action === 'buy' && id) { const item = SHOP.find(entry => entry.id === id); if (item && !state.owned.includes(id) && state.coins >= item.price) { state.coins -= item.price; state.owned.push(id); state.selected.push(id); persist(); render(); toast(`${item.name} теперь дома!`) }; return }
   if (action === 'place' && id) { state.selected = state.selected.includes(id) ? state.selected.filter(item => item !== id) : [...state.selected, id]; persist(); render(); return }
   if (action === 'upgrade' && id) { const level = state.upgrades[id] ?? 0; if (state.coins >= 10 && level < 3) { state.coins -= 10; state.upgrades[id] = level + 1; state.xp += 5; state.level = Math.floor(state.xp / 100) + 1; persist(); render(); toast('Предмет стал ещё уютнее ✨') }; return }
-  if (action === 'room' && id) { state.room = id; persist(); toast(`Теперь ты в комнате «${ROOMS.find(r => r.id === id)?.name}»`); return }
+  if (action === 'room' && id) { state.room = id; persist(); render(); toast(`Теперь ты в комнате «${ROOMS.find(r => r.id === id)?.name}»`); return }
   if (action === 'pet' || action === 'feed') { if (action === 'feed' && state.coins < 2) { toast('Нужно 2 монеты на угощение'); return } if (action === 'feed') { state.coins -= 2; persist(); toast('Котик получил угощение 🐟') }; renderModal('feed'); return }
   if (action === 'weather') { state.weather = state.weather === 'clear' ? 'rain' : state.weather === 'rain' ? 'snow' : 'clear'; persist(); render(); return }
   if (action === 'time') { state.dayOffset = (state.dayOffset + 1) % 4; render(); return }

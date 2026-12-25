@@ -14,5 +14,8 @@
     "typescript": "~5.7.2",
     "vite": "^6.1.0",
     "vitest": "^3.0.7"
+  },
+  "dependencies": {
+    "konva": "^10.14.0"
   }
 }

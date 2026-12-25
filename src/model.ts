@@ -12,11 +12,13 @@ export type Progress = {
   distractions: { text: string; date: string }[];
   upgrades: Record<string, number>;
   music: MusicLibrary;
+  itemPositions: Record<string, { x: number; y: number }>;
 }
 export const initialProgress = (): Progress => ({
   tasks: [], sessions: [], focusMinutes: 25, breakMinutes: 5, remainingMs: 25 * 60_000, running: false,
   phase: 'focus', coins: 20, xp: 0, level: 1, streak: 0, plantGrowth: 0, room: 'living', owned: ['rug'],
   selected: ['rug'], toggles: { lamp: true }, weather: 'clear', dayOffset: 0, distractions: [], upgrades: {},
+  itemPositions: {},
   music: {
     tracks: [
       { id: 'cc0-piano', title: 'Nostalgic Piano', kind: 'builtin', url: './audio/nostalgic-piano.mp3', source: 'Rafael Krux · CC0', playlistIds: ['pl-piano'] },
