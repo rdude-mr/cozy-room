@@ -14,6 +14,7 @@ const C = {
 
 let activeStage: Konva.Stage | undefined
 let activeObserver: ResizeObserver | undefined
+let activeWeatherAnimation: Konva.Animation | undefined
 
 function rect(parent: Konva.Container, x: number, y: number, width: number, height: number, fill: string, stroke?: string, radius = 0) {
   const node = new Konva.Rect({ x, y, width, height, fill, stroke, strokeWidth: stroke ? 1 : 0, cornerRadius: radius, perfectDrawEnabled: false, listening: false })
@@ -57,13 +58,6 @@ function drawWindow(layer: Konva.Layer, state: Progress, callbacks: RoomCallback
   const celestial = new Konva.Circle({ x: night ? 91 : 24, y: 21, radius: 6, fill: skyLight, listening: false })
   g.add(celestial)
   if (night) for (const [x, y] of [[25, 17], [47, 29], [73, 12], [99, 34], [58, 18]]) pixel(g, x, y, '#faf1d1', 1.5)
-  if (state.weather !== 'clear') {
-    for (let i = 0; i < 15; i++) {
-      const x = 13 + (i * 19) % 94, y = 12 + (i * 13) % 48
-      if (state.weather === 'rain') rect(g, x, y, 1, 5, '#deedf0')
-      else pixel(g, x, y, '#fff8e7', 2)
-    }
-  }
   rect(g, 54, 5, 3, 64, '#eee5d7'); rect(g, 8, 34, 103, 3, '#eee5d7')
   // curtains have a gathered valance, fold highlights, and click hit areas
   if (state.toggles.curtains !== false) {
@@ -170,6 +164,7 @@ function drawFireplace(layer: Konva.Layer, state: Progress, callbacks: RoomCallb
 }
 
 export function drawRoom(container: HTMLDivElement | null, state: Progress, callbacks: RoomCallbacks): Konva.Stage | undefined {
+  activeWeatherAnimation?.stop(); activeWeatherAnimation = undefined
   activeObserver?.disconnect(); activeObserver = undefined
   activeStage?.destroy(); activeStage = undefined
   if (!container) return
@@ -177,8 +172,8 @@ export function drawRoom(container: HTMLDivElement | null, state: Progress, call
   const stage = new Konva.Stage({ container, width: W, height: H })
   stage.container().style.imageRendering = 'pixelated'
   stage.container().style.touchAction = 'none'
-  const background = new Konva.Layer({ listening: false }), windowLayer = new Konva.Layer(), farFurniture = new Konva.Layer(), furniture = new Konva.Layer(), foreground = new Konva.Layer()
-  stage.add(background, windowLayer, farFurniture, furniture, foreground)
+  const background = new Konva.Layer({ listening: false }), windowLayer = new Konva.Layer(), weatherLayer = new Konva.Layer({ listening: false }), farFurniture = new Konva.Layer(), furniture = new Konva.Layer(), foreground = new Konva.Layer()
+  stage.add(background, windowLayer, weatherLayer, farFurniture, furniture, foreground)
 
   const hour = (new Date().getHours() + state.dayOffset * 6 + 24) % 24
   const night = hour < 6 || hour > 19
@@ -192,6 +187,32 @@ export function drawRoom(container: HTMLDivElement | null, state: Progress, call
   // subtle wallpaper details keep the wall from feeling empty
   for (let x = 185; x < 480; x += 29) for (let y = 28 + (x % 3) * 7; y < 86; y += 31) pixel(background, x, y, '#dfbda2', 2)
   drawWindow(windowLayer, state, callbacks, night)
+  if (state.weather !== 'clear') {
+    const weatherWindow = new Konva.Group({ x: 49, y: 26, clipX: 0, clipY: 0, clipWidth: 103, clipHeight: 63, listening: false })
+    weatherLayer.add(weatherWindow)
+    const particles = Array.from({ length: state.weather === 'rain' ? 24 : 18 }, (_, index) => {
+      const x = 3 + ((index * 37 + 11) % 94), y = (index * 17) % 62
+      const drop = state.weather === 'rain'
+        ? new Konva.Line({ points: [x, y, x - 2, y + 8], stroke: '#e2f0f0', strokeWidth: 1, opacity: 0.78, listening: false })
+        : new Konva.Rect({ x, y, width: 2, height: 2, fill: '#fff8df', opacity: 0.9, listening: false })
+      weatherWindow.add(drop)
+      return { node: drop, speed: (state.weather === 'rain' ? 0.075 : 0.026) + (index % 5) * (state.weather === 'rain' ? 0.012 : 0.006), drift: (index % 2 ? 1 : -1) * (state.weather === 'rain' ? 0.012 : 0.02), phase: index * 0.71 }
+    })
+    activeWeatherAnimation = new Konva.Animation(frame => {
+      if (!frame) return
+      const delta = Math.min(frame.timeDiff, 48)
+      for (const particle of particles) {
+        const position = particle.node.position()
+        let y = position.y + particle.speed * delta
+        if (y > 66) y = -5 - (particle.phase % 1) * 10
+        const sway = state.weather === 'snow' ? Math.sin(frame.time / 420 + particle.phase) * 0.55 : 0
+        particle.node.position({ x: position.x + particle.drift * delta + sway, y })
+        if (position.x < -2) particle.node.x(101)
+        if (position.x > 105) particle.node.x(1)
+      }
+    }, weatherLayer)
+    activeWeatherAnimation.start()
+  }
 
   // Room-specific built-in details, drawn as their own little scenes.
   if (state.room === 'kitchen') {
